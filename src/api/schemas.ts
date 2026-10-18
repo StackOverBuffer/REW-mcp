@@ -34,7 +34,7 @@ export type REWApiResponse = z.infer<typeof REWApiResponseSchema>;
 // Measurement info from list endpoint
 export const MeasurementInfoSchema = z.object({
   uuid: z.string(),
-  name: z.string(),
+  name: z.string().optional(),
   index: z.number().optional(),
   type: z.string().optional(),
   has_ir: z.boolean().optional(),

@@ -118,6 +118,24 @@ describe('REWApiClient', () => {
       expect(measurements[0].name).toBe('Left Main');
     });
 
+    it('should parse index-keyed object returned by current REW versions', async () => {
+      server.use(
+        http.get('http://127.0.0.1:4735/measurements', () => {
+          return HttpResponse.json({
+            '2': { uuid: 'uuid-2', title: 'Right Main', startFreq: 0 },
+            '1': { uuid: 'uuid-1', title: 'Left Main', startFreq: 0 }
+          });
+        })
+      );
+
+      const client = new REWApiClient();
+      const measurements = await client.listMeasurements();
+
+      expect(measurements).toHaveLength(2);
+      expect(measurements[0]).toMatchObject({ uuid: 'uuid-1', name: 'Left Main', index: 1 });
+      expect(measurements[1]).toMatchObject({ uuid: 'uuid-2', name: 'Right Main', index: 2 });
+    });
+
     it('should return empty array when no measurements exist', async () => {
       server.use(
         http.get('http://127.0.0.1:4735/measurements', () => {

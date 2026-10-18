@@ -23,6 +23,26 @@ import {
   type InputLevels
 } from './schemas.js';
 
+/**
+ * Normalize the GET /measurements payload into [index, measurement] pairs.
+ * Current REW versions return an object keyed by 1-based index string
+ * ({"1": {...}, "2": {...}}); older versions returned a plain array.
+ */
+function toMeasurementEntries(data: unknown): Array<[number | undefined, unknown]> {
+  if (Array.isArray(data)) {
+    return data.map((m) => [undefined, m]);
+  }
+  if (data && typeof data === 'object') {
+    return Object.entries(data as Record<string, unknown>)
+      .map(([key, m]): [number | undefined, unknown] => {
+        const n = Number(key);
+        return [Number.isFinite(n) ? n : undefined, m];
+      })
+      .sort((a, b) => (a[0] ?? 0) - (b[0] ?? 0));
+  }
+  return [];
+}
+
 export interface REWApiConfig {
   host: string;      // Default: '127.0.0.1'
   port: number;      // Default: 4735
@@ -275,9 +295,7 @@ export class REWApiClient {
         };
       }
 
-      const measurementCount = Array.isArray(measurementsResponse.data) 
-        ? measurementsResponse.data.length 
-        : 0;
+      const measurementCount = toMeasurementEntries(measurementsResponse.data).length;
 
       // Try to get application info (optional - may not exist in all versions)
       const appResponse = await this.request('GET', '/application');
@@ -383,17 +401,20 @@ export class REWApiClient {
   async listMeasurements(): Promise<MeasurementInfo[]> {
     const response = await this.request('GET', '/measurements');
 
-    if (response.status !== 200 || !Array.isArray(response.data)) {
+    if (response.status !== 200) {
       return [];
     }
 
-    return response.data.map((m: unknown, index: number) => {
+    return toMeasurementEntries(response.data).map(([key, m], position) => {
+      // REW indices are 1-based keys; fall back to array position for older versions
+      const index = key ?? position;
       const parsed = MeasurementInfoSchema.safeParse(m);
       if (!parsed.success) {
         // Fallback for malformed data
+        const raw = m as Record<string, unknown>;
         return {
-          uuid: String((m as Record<string, unknown>)?.uuid ?? (m as Record<string, unknown>)?.id ?? `measurement-${index}`),
-          name: String((m as Record<string, unknown>)?.name ?? `Measurement ${index + 1}`),
+          uuid: String(raw?.uuid ?? raw?.id ?? `measurement-${index}`),
+          name: String(raw?.title ?? raw?.name ?? `Measurement ${index + 1}`),
           index,
           type: 'unknown',
           has_ir: false,
@@ -402,7 +423,7 @@ export class REWApiClient {
       }
       return {
         uuid: parsed.data.uuid || parsed.data.id || `measurement_${index}`,
-        name: parsed.data.name || `Measurement ${index + 1}`,
+        name: parsed.data.title || parsed.data.name || `Measurement ${index + 1}`,
         index: parsed.data.index ?? index,
         type: parsed.data.type || 'unknown',
         has_ir: parsed.data.has_ir ?? (parsed.data.hasImpulse !== false),
@@ -425,7 +446,7 @@ export class REWApiClient {
 
     return {
       uuid: (data.uuid as string) || uuid,
-      name: (data.name as string) || 'Unknown',
+      name: (data.title as string) || (data.name as string) || 'Unknown',
       metadata: {
         sample_rate_hz: data.sampleRate as number | undefined,
         start_time: data.startTime as string | undefined,
